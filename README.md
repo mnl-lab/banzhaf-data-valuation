@@ -59,6 +59,8 @@ The upstream setup script retrieves the original Banzhaf-kNN implementation from
 python -m pytest tests/ -q
 ```
 
+`python -m pytest -q` also runs only project tests by default; `pytest.ini` excludes the upstream test tree from automatic collection.
+
 ### Run the Initial Experiment
 
 ```bash
@@ -85,6 +87,22 @@ This command calculates a Banzhaf value for every training example and saves the
 All datasets use separate training, validation, and test partitions.
 
 Feature normalization is fitted exclusively on training data. Controlled label corruption is restricted to the training split, while the original labels are retained for evaluation.
+
+### Prepare Shared Datasets
+
+Export once and share the `.npz` and `.json` pair so all three methods use identical arrays and training-row order:
+
+```bash
+python scripts/export_datasets.py --dataset synthetic --train-size 45 --val-size 15 --test-size 20 --seed 42 --noise 0.1 --output-dir data/prepared
+python scripts/export_datasets.py --dataset breast_cancer --train-size 45 --val-size 15 --test-size 20 --seed 42 --noise 0.1 --output-dir data/prepared
+python scripts/export_datasets.py --dataset digits38 --train-size 45 --val-size 15 --test-size 20 --seed 42 --noise 0.1 --output-dir data/prepared
+```
+
+Load archives with `np.load(path, allow_pickle=False)`. They include scaled features, noisy training labels, clean labels, original source IDs, and the corruption mask. Metadata records the dataset configuration, actual corruption count, feature count, software versions, and archive hash. Generated files in `data/prepared/` are ignored by Git.
+
+These commands each flip **4 training labels**: the existing rule is `round(n_train * noise_rate)`, using Python's ties-to-even rounding. Splits are exact-sized, stratified, disjoint, and seeded. Synthetic generation stays fixed at 300 rows and 5 features; requesting larger splits raises an error. Digits source IDs refer to the full sklearn dataset before filtering (3 → 0, 8 → 1). Breast cancer keeps 0 = malignant, 1 = benign.
+
+Use training and validation arrays for valuation and model selection. Reserve test arrays for final evaluation; clean training labels and the corruption mask are evaluation references. See [dataset preparation details](docs/datasets.md) for the full contract, export schema, and loading example.
 
 ### Example: Breast Cancer Dataset
 

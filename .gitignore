@@ -6,6 +6,7 @@ __pycache__/
 .ipynb_checkpoints/
 third_party/
 results/
+data/prepared/
 *.egg-info/
 .env
 .env.*
