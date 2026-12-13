@@ -1,6 +1,15 @@
 import numpy as np
 from sklearn.svm import SVC
 
+# Validation utilities a coalition can be scored with (higher = better):
+#   "accuracy": fraction of validation points classified correctly (default).
+#   "hinge":    minus the mean hinge loss  max(0, 1 - y f(x)).
+#   "logistic": minus the mean logistic loss log(1 + exp(-y f(x))).
+# y is the validation label mapped to {-1, +1}; f(x) = decision_function.
+# The two losses are smooth: they change a little with every point, while
+# accuracy only moves in steps of 1/len(y_val).
+UTILITIES = ("accuracy", "hinge", "logistic")
+
 
 def compute_banzhaf_svm(
     X_train,
@@ -11,6 +20,8 @@ def compute_banzhaf_svm(
     C=1.0,
     kernel="linear",
     seed=42,
+    gamma="scale",
+    utility="accuracy",
 ) -> np.ndarray:
 
     # Validate the dataset
@@ -33,6 +44,11 @@ def compute_banzhaf_svm(
     if kernel not in ("linear", "rbf"):
         raise ValueError("kernel must be 'linear' or 'rbf'")
 
+    _validate_gamma(gamma)
+
+    if utility not in UTILITIES:
+        raise ValueError(f"utility must be one of {UTILITIES}")
+
     # Initialize the random generator
     n = len(y_train)
     rng = np.random.default_rng(seed)
@@ -54,7 +70,7 @@ def compute_banzhaf_svm(
         indices = np.flatnonzero(mask)
 
         # Train SVM and evaluate coalition utility
-        utility = _svm_utility(
+        value = _svm_utility(
             indices,
             X_train,
             y_train,
@@ -62,11 +78,13 @@ def compute_banzhaf_svm(
             y_val,
             C=C,
             kernel=kernel,
+            gamma=gamma,
+            utility=utility,
         )
 
         # Maximum Sample Reuse
-        sum_in[mask] += utility
-        sum_out[~mask] += utility
+        sum_in[mask] += value
+        sum_out[~mask] += value
 
         count_in[mask] += 1
         count_out[~mask] += 1
@@ -137,6 +155,29 @@ def _sample_coalition(n, rng):
     return rng.random(n) < 0.5
 
 
+def _validate_gamma(gamma):
+    if isinstance(gamma, str):
+        if gamma not in ("scale", "auto"):
+            raise ValueError("gamma must be 'scale', 'auto' or a positive number")
+    elif (isinstance(gamma, (bool, np.bool_))
+            or not isinstance(gamma, (int, float, np.number))
+            or not np.isfinite(gamma) or gamma <= 0):
+        raise ValueError("gamma must be 'scale', 'auto' or a positive number")
+
+
+def _degenerate_utility(utility):
+    """Utility of a coalition that cannot train an SVM (empty or one class).
+
+    Accuracy keeps the original convention (0.0). For the losses we use the
+    model f(x) = 0 everywhere: hinge loss 1, logistic loss log(2).
+    """
+    if utility == "accuracy":
+        return 0.0
+    if utility == "hinge":
+        return -1.0
+    return -float(np.log(2.0))
+
+
 # Measure how useful a sampled coalition is
 def _svm_utility(
     indices,
@@ -145,12 +186,14 @@ def _svm_utility(
     X_val,
     y_val,
     C=1.0,
-    kernel="linear"
+    kernel="linear",
+    gamma="scale",
+    utility="accuracy",
 ):
 
     # Empty coalition
     if len(indices) == 0:
-        return 0.0
+        return _degenerate_utility(utility)
 
     # Select observations belonging to the coalition
     X_subset = X_train[indices]
@@ -158,14 +201,24 @@ def _svm_utility(
 
     # Check wether both classes are present
     if np.unique(y_subset).size < 2:
-        return 0.0
+        return _degenerate_utility(utility)
 
     # Create and train the SVM
-    model = SVC(C=C, kernel=kernel)
+    model = SVC(C=C, kernel=kernel, gamma=gamma)
     model.fit(X_subset, y_subset)
 
-    # Evaluate the model on validation data
-    return float(model.score(X_val, y_val))
+    if utility == "accuracy":
+        return float(model.score(X_val, y_val))
+
+    # Signed margin of every validation point: positive = correct side.
+    y_signed = 2 * np.asarray(y_val) - 1
+    margin = y_signed * model.decision_function(X_val)
+
+    if utility == "hinge":
+        return -float(np.mean(np.maximum(0.0, 1.0 - margin)))
+
+    # logistic; logaddexp(0, -m) = log(1 + exp(-m)) without overflow
+    return -float(np.mean(np.logaddexp(0.0, -margin)))
 
 
 # Estimate every training observation's Banzhafe value from the sampled coaltion utilities

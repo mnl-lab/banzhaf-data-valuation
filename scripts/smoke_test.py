@@ -14,7 +14,7 @@ from project.methods.banzhaf_knn import compute_banzhaf_knn
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dataset", default="synthetic", choices=["synthetic", "breast_cancer", "digits38"])
+    parser.add_argument("--dataset", default="synthetic", choices=["synthetic", "moons", "breast_cancer", "digits38"])
     parser.add_argument("--train-size", type=int, default=45)
     parser.add_argument("--val-size", type=int, default=15)
     parser.add_argument("--test-size", type=int, default=20)

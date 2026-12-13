@@ -3,8 +3,18 @@ from dataclasses import dataclass
 from numbers import Integral, Real
 import numpy as np
 from sklearn.datasets import make_classification, make_moons, load_breast_cancer, load_digits
+from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
+
+
+NOISE_TYPES = ("uniform", "boundary")
+
+# Boundary noise: flip probability is proportional to exp(-|d_i| / tau), where
+# d_i is the distance of training point i to a logistic-regression boundary
+# fitted on the CLEAN training data, and tau = BOUNDARY_TEMPERATURE * median(|d|).
+# Smaller temperature = flips concentrate more tightly around the boundary.
+BOUNDARY_TEMPERATURE = 0.5
 
 
 @dataclass(frozen=True)
@@ -48,14 +58,20 @@ def _raw_dataset(name: str, seed: int):
 
 def prepare_dataset(
     name="synthetic", n_train=45, n_val=15, n_test=20,
-    seed=42, noise_rate=0.0,
+    seed=42, noise_rate=0.0, noise_type="uniform",
 ) -> PreparedData:
     """Prepare fixed-source splits, with train-only scaling and binary label flips.
 
     Exactly round(n_train * noise_rate) distinct labels are flipped (Python's
     ties-to-even rounding). Synthetic generation always uses 300 samples.
     IDs index the original sklearn dataset, before any class filtering.
+
+    noise_type="uniform": every training label is equally likely to be flipped.
+    noise_type="boundary": labels close to the class boundary are more likely
+    to be flipped (see _boundary_flip_probabilities). Same number of flips.
     """
+    if noise_type not in NOISE_TYPES:
+        raise ValueError(f"noise_type must be one of {NOISE_TYPES}")
     if (isinstance(noise_rate, (bool, np.bool_)) or not isinstance(noise_rate, Real)
             or not np.isfinite(noise_rate) or not 0 <= noise_rate <= 1):
         raise ValueError("noise_rate must be in [0, 1]")
@@ -99,9 +115,17 @@ def prepare_dataset(
     flip_mask = np.zeros(n_train, dtype=bool)
     n_flip = round(n_train * noise_rate)
     if n_flip:
-        flip_indices = np.random.default_rng(seed + 1000).choice(
-            n_train, size=n_flip, replace=False,
-        )
+        if noise_type == "uniform":
+            flip_indices = np.random.default_rng(seed + 1000).choice(
+                n_train, size=n_flip, replace=False,
+            )
+        else:
+            probabilities = _boundary_flip_probabilities(
+                scaler.transform(X[train_ids]), clean,
+            )
+            flip_indices = np.random.default_rng(seed + 1000).choice(
+                n_train, size=n_flip, replace=False, p=probabilities,
+            )
         flip_mask[flip_indices] = True
         noisy[flip_indices] = 1 - noisy[flip_indices]
     return PreparedData(
@@ -113,3 +137,20 @@ def prepare_dataset(
         train_ids=source_ids[train_ids], val_ids=source_ids[val_ids], test_ids=source_ids[test_ids],
         corruption_mask=flip_mask,
     )
+
+
+def _boundary_flip_probabilities(X_train_scaled, y_train_clean):
+    """Flip probabilities that are highest for points near the class boundary.
+
+    Uses only training features and CLEAN training labels (this is part of
+    generating the corrupted dataset, not of detecting it).
+    """
+    model = LogisticRegression(max_iter=5000)
+    model.fit(X_train_scaled, y_train_clean)
+    distance = np.abs(model.decision_function(X_train_scaled))
+    tau = BOUNDARY_TEMPERATURE * np.median(distance)
+    if not np.isfinite(tau) or tau <= 0:
+        tau = 1.0
+    weights = np.exp(-(distance - distance.min()) / tau)
+    weights = np.maximum(weights, 1e-12)  # every point keeps a tiny chance
+    return weights / weights.sum()

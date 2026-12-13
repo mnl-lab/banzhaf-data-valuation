@@ -139,3 +139,52 @@ def test_minimum_splits_with_small_unused_remainders(name, total, unused):
 def test_invalid_configuration(kwargs, match):
     with pytest.raises(ValueError, match=match):
         prepare_dataset(**kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Moons dataset and boundary-dependent noise
+# ---------------------------------------------------------------------------
+
+def test_moons_dataset_shape_and_labels():
+    d = prepare_dataset("moons", n_train=180, n_val=60, n_test=60, seed=42)
+    assert d.X_train.shape == (180, 2)
+    assert set(np.unique(d.y_train)) == {0, 1}
+    assert not d.corruption_mask.any()
+
+
+@pytest.mark.parametrize("name", ["synthetic", "moons", "breast_cancer", "digits38"])
+def test_boundary_noise_flips_exact_count_of_training_labels_only(name):
+    uniform = prepare_dataset(name, 180, 60, 60, seed=42, noise_rate=0.2)
+    boundary = prepare_dataset(name, 180, 60, 60, seed=42, noise_rate=0.2,
+                               noise_type="boundary")
+    # Same split and same number of flips; only which labels are flipped changes.
+    np.testing.assert_array_equal(uniform.train_ids, boundary.train_ids)
+    np.testing.assert_array_equal(uniform.y_val, boundary.y_val)
+    np.testing.assert_array_equal(uniform.y_test, boundary.y_test)
+    assert boundary.corruption_mask.sum() == round(180 * 0.2)
+    np.testing.assert_array_equal(
+        boundary.corruption_mask, boundary.y_train != boundary.y_train_clean,
+    )
+
+
+def test_boundary_noise_is_reproducible():
+    a = prepare_dataset("synthetic", 180, 60, 60, seed=7, noise_rate=0.1, noise_type="boundary")
+    b = prepare_dataset("synthetic", 180, 60, 60, seed=7, noise_rate=0.1, noise_type="boundary")
+    np.testing.assert_array_equal(a.corruption_mask, b.corruption_mask)
+
+
+@pytest.mark.parametrize("name", ["synthetic", "moons", "breast_cancer", "digits38"])
+def test_boundary_noise_flips_points_closer_to_the_boundary(name):
+    from sklearn.linear_model import LogisticRegression
+
+    uniform = prepare_dataset(name, 180, 60, 60, seed=42, noise_rate=0.2)
+    boundary = prepare_dataset(name, 180, 60, 60, seed=42, noise_rate=0.2,
+                               noise_type="boundary")
+    model = LogisticRegression(max_iter=5000).fit(boundary.X_train, boundary.y_train_clean)
+    distance = np.abs(model.decision_function(boundary.X_train))
+    assert distance[boundary.corruption_mask].mean() < distance[uniform.corruption_mask].mean()
+
+
+def test_unknown_noise_type_is_rejected():
+    with pytest.raises(ValueError, match="noise_type"):
+        prepare_dataset("synthetic", noise_rate=0.1, noise_type="adversarial")

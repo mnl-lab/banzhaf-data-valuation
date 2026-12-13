@@ -14,7 +14,7 @@ import numpy as np
 from sklearn.svm import SVC
 
 
-def _validate(X_train, y_train, C, kernel):
+def _validate(X_train, y_train, C, kernel, gamma="scale"):
     X_train = np.asarray(X_train, dtype=float)
     y_train = np.asarray(y_train)
 
@@ -36,11 +36,17 @@ def _validate(X_train, y_train, C, kernel):
     if kernel not in ("linear", "rbf"):
         raise ValueError("Unsupported SVM kernel")
 
+    if isinstance(gamma, str):
+        if gamma not in ("scale", "auto"):
+            raise ValueError("gamma must be 'scale', 'auto' or a positive number")
+    elif not np.isfinite(gamma) or gamma <= 0:
+        raise ValueError("gamma must be 'scale', 'auto' or a positive number")
+
     return X_train, y_train
 
 
-def _fit_svm(X_train, y_train, C, kernel):
-    model = SVC(C=C, kernel=kernel)
+def _fit_svm(X_train, y_train, C, kernel, gamma="scale"):
+    model = SVC(C=C, kernel=kernel, gamma=gamma)
     model.fit(X_train, y_train)
     return model
 
@@ -58,24 +64,24 @@ def _margin_from_model(model, X_train, y_train):
     return y_signed * model.decision_function(X_train)
 
 
-def compute_svm_dual_scores(X_train, y_train, C=1.0, kernel="linear"):
+def compute_svm_dual_scores(X_train, y_train, C=1.0, kernel="linear", gamma="scale"):
     """Return one nonnegative SVM dual coefficient |alpha_i| per training point."""
-    X_train, y_train = _validate(X_train, y_train, C, kernel)
-    model = _fit_svm(X_train, y_train, C, kernel)
+    X_train, y_train = _validate(X_train, y_train, C, kernel, gamma)
+    model = _fit_svm(X_train, y_train, C, kernel, gamma)
     return _alpha_from_model(model, len(y_train))
 
 
-def compute_svm_margin_scores(X_train, y_train, C=1.0, kernel="linear"):
+def compute_svm_margin_scores(X_train, y_train, C=1.0, kernel="linear", gamma="scale"):
     """Return the signed functional margin y_i * f(x_i) per training point.
 
     Smaller (more negative) = more suspicious.
     """
-    X_train, y_train = _validate(X_train, y_train, C, kernel)
-    model = _fit_svm(X_train, y_train, C, kernel)
+    X_train, y_train = _validate(X_train, y_train, C, kernel, gamma)
+    model = _fit_svm(X_train, y_train, C, kernel, gamma)
     return _margin_from_model(model, X_train, y_train)
 
 
-def compute_svm_alpha_tiebroken(X_train, y_train, C=1.0, kernel="linear"):
+def compute_svm_alpha_tiebroken(X_train, y_train, C=1.0, kernel="linear", gamma="scale"):
     """Alpha ranking with ties broken by the margin.
 
     Points are ordered by alpha (descending); among equal alphas
@@ -83,8 +89,8 @@ def compute_svm_alpha_tiebroken(X_train, y_train, C=1.0, kernel="linear"):
     margin comes first. The result is a score where larger = more
     suspicious: the most suspicious point gets n, the least gets 1.
     """
-    X_train, y_train = _validate(X_train, y_train, C, kernel)
-    model = _fit_svm(X_train, y_train, C, kernel)
+    X_train, y_train = _validate(X_train, y_train, C, kernel, gamma)
+    model = _fit_svm(X_train, y_train, C, kernel, gamma)
 
     alpha = _alpha_from_model(model, len(y_train))
     margin = _margin_from_model(model, X_train, y_train)

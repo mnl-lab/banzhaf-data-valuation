@@ -31,7 +31,7 @@ def test_export_matches_prepared_data(tmp_path, name, features):
             assert saved[key].dtype == getattr(data, key).dtype
     metadata = json.loads(archive.with_suffix(".json").read_text(encoding="utf-8"))
     assert metadata["dataset"] == name
-    assert metadata["configuration"] == dict(n_train=30, n_val=10, n_test=10, seed=11, noise_rate=.2)
+    assert metadata["configuration"] == dict(n_train=30, n_val=10, n_test=10, seed=11, noise_rate=.2, noise_type="uniform")
     assert metadata["actual_corrupted_label_count"] == 6
     assert metadata["actual_noise_rate"] == .2
     assert metadata["feature_count"] == features

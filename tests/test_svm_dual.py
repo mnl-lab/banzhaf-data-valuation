@@ -1,3 +1,4 @@
+
 """Tests for binary SVM dual coefficient extraction."""
 
 import numpy as np
@@ -119,3 +120,20 @@ def test_tiebroken_is_a_permutation_and_keeps_alpha_order():
             elif a[i] == a[j] and margin[i] < margin[j]:
                 # Equal alpha: smaller margin ranks as more suspicious.
                 assert scores[i] > scores[j]
+
+
+def test_gamma_reaches_the_svm():
+    data = prepare_dataset(noise_rate=0.1)
+    for gamma in (0.01, 5.0):
+        model = SVC(C=1.0, kernel="rbf", gamma=gamma).fit(data.X_train, data.y_train)
+        expected = (2 * data.y_train - 1) * model.decision_function(data.X_train)
+        actual = compute_svm_margin_scores(
+            data.X_train, data.y_train, kernel="rbf", gamma=gamma,
+        )
+        np.testing.assert_allclose(actual, expected, atol=1e-10)
+
+
+def test_invalid_gamma_is_rejected():
+    data = prepare_dataset(noise_rate=0.1)
+    with pytest.raises(ValueError):
+        compute_svm_dual_scores(data.X_train, data.y_train, kernel="rbf", gamma=0)

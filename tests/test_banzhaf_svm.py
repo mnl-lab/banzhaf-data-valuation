@@ -138,3 +138,70 @@ def test_random_msr_approximates_exact_banzhaf(small_data):
         *small_data, n_samples=4000, seed=123, C=1.0, kernel="linear"
     )
     assert np.max(np.abs(estimated - exact)) < 0.05
+
+
+# ---------------------------------------------------------------------------
+# Utilities and gamma
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("utility", ["hinge", "logistic"])
+def test_loss_utilities_match_manual_computation(small_data, utility):
+    X_train, y_train, X_val, y_val = small_data
+    indices = np.arange(len(y_train))
+
+    model = SVC(C=1.0, kernel="linear").fit(X_train, y_train)
+    margin = (2 * y_val - 1) * model.decision_function(X_val)
+    if utility == "hinge":
+        expected = -np.mean(np.maximum(0.0, 1.0 - margin))
+    else:
+        expected = -np.mean(np.log1p(np.exp(-margin)))
+
+    actual = banzhaf_svm._svm_utility(
+        indices, X_train, y_train, X_val, y_val, utility=utility,
+    )
+    assert actual == pytest.approx(expected, abs=1e-12)
+
+
+@pytest.mark.parametrize("utility, expected", [
+    ("accuracy", 0.0), ("hinge", -1.0), ("logistic", -np.log(2.0)),
+])
+def test_degenerate_coalitions_use_the_constant_zero_model(small_data, utility, expected):
+    X_train, y_train, X_val, y_val = small_data
+    for indices in (np.array([], dtype=int), np.array([0, 1, 2])):
+        assert banzhaf_svm._svm_utility(
+            indices, X_train, y_train, X_val, y_val, utility=utility,
+        ) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("utility", ["accuracy", "hinge", "logistic"])
+def test_every_utility_gives_finite_reproducible_scores(small_data, utility):
+    a = banzhaf_svm.compute_banzhaf_svm(*small_data, n_samples=100, seed=1, utility=utility)
+    b = banzhaf_svm.compute_banzhaf_svm(*small_data, n_samples=100, seed=1, utility=utility)
+    assert a.shape == (6,) and np.isfinite(a).all()
+    np.testing.assert_array_equal(a, b)
+
+
+def test_default_utility_is_unchanged_accuracy(small_data):
+    a = banzhaf_svm.compute_banzhaf_svm(*small_data, n_samples=100, seed=3)
+    b = banzhaf_svm.compute_banzhaf_svm(*small_data, n_samples=100, seed=3, utility="accuracy")
+    np.testing.assert_array_equal(a, b)
+
+
+def test_gamma_reaches_the_rbf_svm(small_data):
+    X_train, y_train, X_val, y_val = small_data
+    indices = np.arange(len(y_train))
+    for gamma in (0.01, 10.0):
+        model = SVC(C=1.0, kernel="rbf", gamma=gamma).fit(X_train, y_train)
+        margin = (2 * y_val - 1) * model.decision_function(X_val)
+        expected = -np.mean(np.maximum(0.0, 1.0 - margin))
+        actual = banzhaf_svm._svm_utility(
+            indices, X_train, y_train, X_val, y_val,
+            kernel="rbf", gamma=gamma, utility="hinge",
+        )
+        assert actual == pytest.approx(expected, abs=1e-12)
+
+
+@pytest.mark.parametrize("kwargs", [{"utility": "f1"}, {"gamma": -1.0}, {"gamma": "big"}])
+def test_invalid_utility_and_gamma_are_rejected(small_data, kwargs):
+    with pytest.raises(ValueError):
+        banzhaf_svm.compute_banzhaf_svm(*small_data, n_samples=10, **kwargs)
