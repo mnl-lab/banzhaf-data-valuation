@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from numbers import Integral, Real
 import numpy as np
-from sklearn.datasets import make_classification, load_breast_cancer, load_digits
+from sklearn.datasets import make_classification, make_moons, load_breast_cancer, load_digits
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 
@@ -29,6 +29,9 @@ def _raw_dataset(name: str, seed: int):
             n_samples=300, n_features=5, n_informative=3, n_redundant=0,
             n_classes=2, class_sep=1.5, flip_y=0.0, random_state=seed,
         )
+    elif name == "moons":
+        # Non-linear benchmark: two interleaving half-circles, 2 features.
+        X, y = make_moons(n_samples=300, noise=0.2, random_state=seed)
     elif name == "breast_cancer":
         X, y = load_breast_cancer(return_X_y=True)
     elif name == "digits38":
@@ -37,7 +40,7 @@ def _raw_dataset(name: str, seed: int):
         source_ids = np.flatnonzero(keep)
         X, y = X[keep], (y[keep] == 8).astype(int)
     else:
-        raise ValueError(f"Unknown dataset {name!r}; choose synthetic, breast_cancer, digits38")
+        raise ValueError(f"Unknown dataset {name!r}; choose synthetic, moons, breast_cancer, digits38")
     if name != "digits38":
         source_ids = np.arange(len(y))
     return np.asarray(X, dtype=float), np.asarray(y, dtype=int), source_ids

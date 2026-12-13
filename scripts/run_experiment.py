@@ -1,4 +1,3 @@
-
 """Run reproducible comparisons of three data-valuation methods.
 
 Run from repository root:
@@ -21,7 +20,11 @@ sys.path.insert(0, str(ROOT / "src"))
 from project.datasets import prepare_dataset
 from project.methods.banzhaf_knn import compute_banzhaf_knn
 from project.methods.banzhaf_svm import compute_banzhaf_svm
-from project.methods.svm_dual import compute_svm_dual_scores
+from project.methods.svm_dual import (
+    compute_svm_dual_scores,
+    compute_svm_margin_scores,
+    compute_svm_alpha_tiebroken,
+)
 from project.filtering import filter_training_data
 from project.models import evaluate_models
 from project.metrics import evaluate_detection, evaluate_agreement
@@ -45,7 +48,7 @@ def main():
 
     parser.add_argument(
         "--dataset",
-        choices=["synthetic", "breast_cancer", "digits38"],
+        choices=["synthetic", "moons", "breast_cancer", "digits38"],
         default="synthetic",
     )
     parser.add_argument("--train-size", type=int, default=45)
@@ -169,6 +172,31 @@ def main():
             )
             methods["SVM alpha"] = {
                 "scores": alpha_values,
+                "runtime": time.perf_counter() - start,
+            }
+
+            start = time.perf_counter()
+            alpha_tb_values = compute_svm_alpha_tiebroken(
+                data.X_train,
+                data.y_train,
+                C=args.svm_C,
+                kernel=args.svm_kernel,
+            )
+            methods["SVM alpha (tie-broken)"] = {
+                "scores": alpha_tb_values,
+                "runtime": time.perf_counter() - start,
+            }
+
+            start = time.perf_counter()
+            margin_values = compute_svm_margin_scores(
+                data.X_train,
+                data.y_train,
+                C=args.svm_C,
+                kernel=args.svm_kernel,
+            )
+            methods["SVM margin"] = {
+                # Small margin = suspicious, so negate (higher = suspicious).
+                "scores": -margin_values,
                 "runtime": time.perf_counter() - start,
             }
 
@@ -315,6 +343,7 @@ def main():
                     knn_k=args.knn_k,
                     svm_C=args.svm_C,
                     svm_kernel=args.svm_kernel,
+                    random_state=seed,
                 )
 
                 for model_name, values in metrics.items():
